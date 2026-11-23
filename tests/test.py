@@ -1,3 +1,4 @@
+import ctypes
 import json
 import multiprocessing
 import os
@@ -31,6 +32,18 @@ def _cbxppath_worker(queue, cbxppath, command, block, sample, debug, log_path):
             with open(sample, "rb") as sample_file:
                 data = cbxp.format(block, data=sample_file.read(), debug=debug)
         queue.put({"ok": True, "data": data})
+    except CBXPError as e:
+        queue.put({"ok": False, "rc": e.rc, "message": str(e)})
+
+
+def _unreadable_pointer_worker(queue, address, length):
+    # Runs in a spawned process: if the storage exception is not trapped the
+    # process abends, and that must not take the whole test run down with it.
+    # ctypes hands format() a raw address through the buffer protocol without
+    # reading it.
+    data = (ctypes.c_char * length).from_address(address)
+    try:
+        queue.put({"ok": True, "data": cbxp.format("ascb", data=data)})
     except CBXPError as e:
         queue.put({"ok": False, "rc": e.rc, "message": str(e)})
 
@@ -880,6 +893,36 @@ class TestCBXP(unittest.TestCase):
             "Data provided is not large enough for specified control block: psa",
             str(e.exception),
         )
+
+    # The back half of the PSA (0x800 and up) is fetch protected. It is outside
+    # the 0x7FFFF000 guard page range that cbxp rejects before reading, so a
+    # pointer here reaches safeCopy, which must trap the storage exception.
+    UNREADABLE_ADDRESS = 0x900
+
+    def test_cbxp_format_raises_cbxp_error_if_the_data_pointer_is_unreadable(self):
+        ctx = multiprocessing.get_context("spawn")
+        queue = ctx.Queue()
+        process = ctx.Process(
+            target=_unreadable_pointer_worker,
+            args=(
+                queue,
+                self.UNREADABLE_ADDRESS,
+                len(self.read_sample("ascb.bin")),
+            ),
+        )
+        process.start()
+        try:
+            # Read the result before join() so a full pipe cannot deadlock.
+            response = queue.get(timeout=60)
+        except Exception:
+            process.kill()
+            self.fail("Worker produced no result (storage exception not trapped)")
+        finally:
+            process.join()
+        self.assertEqual(0, process.exitcode)
+        self.assertFalse(response["ok"], response)
+        self.assertEqual(7, response["rc"])
+        self.assertEqual("Cannot reach control block", response["message"])
 
     # ============================================================================
     # Extract -- Output Shape

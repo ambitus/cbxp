@@ -35,7 +35,11 @@ class TraversalEngine {
 
   // BFS loop: pops each node, parses it and stores its JSON in ctx_.visited;
   // parsing enqueues children, so the queue grows until the graph is visited.
-  void traverse();
+  // A node that cannot be read is recorded as null, except that with
+  // `fail_on_unreadable_root` a root whose storage cannot be read throws
+  // CbxpBlockUnreachableError.  Used by format, where the single root is the
+  // caller's pointer and returning null would hide that it is unreadable.
+  void traverse(bool fail_on_unreadable_root);
 
   // BFS from `root_key` mapping each node to its shallowest parent (its
   // owner); the root maps to itself.

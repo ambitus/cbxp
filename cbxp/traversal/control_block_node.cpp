@@ -228,12 +228,14 @@ nlohmann::json ControlBlockNode::fieldToJson(const control_block_field_t& field,
 void ControlBlockNode::enqueuePendingChildren() {
   size_t enqueued = 0;
   for (const PendingNode& child : pending_children_) {
-    auto visit_key = std::make_pair(child.p_address, child.control_block_name);
-    std::string addr_str = addressToString(child.p_address);
+    const VisitKey visit_key = child.p_address;
+    std::string addr_str     = addressToString(child.p_address);
     if (ctx_.visited.find(visit_key) == ctx_.visited.end()) {
       // Mark in-progress before enqueueing so two parents at the same BFS level
       // can't double-enqueue the same child address.
-      ctx_.visited[visit_key] = false;  // sentinel
+      ctx_.visited[visit_key]             = false;  // sentinel
+      ctx_.control_block_names[visit_key] = child.control_block_name;
+      ctx_.first_options[visit_key]       = child.options;
       ctx_.queue.push(child);
       ++enqueued;
       Logger::getInstance().debug("Enqueued '" + child.control_block_name +
@@ -242,6 +244,19 @@ void ControlBlockNode::enqueuePendingChildren() {
       Logger::getInstance().debug("Already visited/enqueued '" +
                                   child.control_block_name + "' at address " +
                                   addr_str);
+      // The first path to an address decides its include/filter options; warn
+      // when this path asked for something different, as it is ignored.
+      const cbxp_options_t& first = ctx_.first_options.at(visit_key);
+      if (first.include_patterns != child.options.include_patterns ||
+          first.filters != child.options.filters) {
+        Logger::getInstance().debug(
+            "Include/filter options for '" + child.control_block_name +
+            "' at address " + addr_str + " reached via '" +
+            control_block_.getName() + "' at address " +
+            addressToString(p_address_) +
+            " differ from those of the first path that reached it; the first "
+            "path's options apply and these are ignored");
+      }
     }
   }
   if (!pending_children_.empty()) {

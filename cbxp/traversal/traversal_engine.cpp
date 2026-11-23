@@ -79,10 +79,12 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
   // Seed the queue with the roots; is_root=true makes traverse() apply the
   // full reachability check (incl. the no-filter guard) to them only.
   for (const void* p_root_addr : roots) {
-    auto visit_key = std::make_pair(p_root_addr, control_block_name);
+    const VisitKey visit_key = p_root_addr;
     // try_emplace is a no-op when the key already exists, so this
     // atomically checks-and-inserts the in-progress sentinel.
     if (ctx_.visited.try_emplace(visit_key, false).second) {
+      ctx_.control_block_names[visit_key] = control_block_name;
+      ctx_.first_options[visit_key]       = options;
       ctx_.queue.push(
           {p_root_addr, control_block_name, options, /*is_root=*/true,
            std::make_shared<ControlBlockNode>(ctx_, options, control_block_name,
@@ -95,30 +97,33 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
   }
 
   // Process the queue until empty - this is the BFS loop.
-  TraversalEngine::traverse();
+  TraversalEngine::traverse(/*fail_on_unreadable_root=*/p_address != nullptr);
 
   // Resolve placeholder hex strings to real child JSON.  A root is omitted
-  // when it (or a filtered descendant) was rejected.
-  auto resolve_root = [&](const void* p_root_addr, nlohmann::json& resolved) {
-    const VisitKey visit_key(p_root_addr, control_block_name);
-    const nlohmann::json& v     = ctx_.visited.at(visit_key);
-    const std::string root_desc = "Root '" + control_block_name +
+  // when it (or a filtered descendant) was rejected.  Returns true and fills
+  // `resolved_root_json` with the root's fully stitched JSON, or returns false
+  // if the root is omitted from the output.
+  auto resolve_root = [&](const void* p_root_addr,
+                          nlohmann::json& resolved_root_json) {
+    const VisitKey root_key                = p_root_addr;
+    const nlohmann::json& parsed_root_json = ctx_.visited.at(root_key);
+    const std::string root_desc            = "Root '" + control_block_name +
                                   "' at address " +
                                   addressToString(p_root_addr);
-    if (v.is_null() || v.is_boolean()) {
+    if (parsed_root_json.is_null() || parsed_root_json.is_boolean()) {
       Logger::getInstance().debug(
           root_desc + " omitted: unreachable or rejected by filters");
       return false;
     }
-    resolved = v;
-    VisitKeySet expanded;
-    const VisitKeyMap owners = TraversalEngine::computeOwners(visit_key);
-    const bool accepted      = TraversalEngine::resolvePlaceholders(
-        resolved, visit_key, expanded, owners);
+    resolved_root_json = parsed_root_json;
+    VisitKeySet expanded_nodes;
+    const VisitKeyMap node_owners = TraversalEngine::computeOwners(root_key);
+    const bool root_accepted      = TraversalEngine::resolvePlaceholders(
+        resolved_root_json, root_key, expanded_nodes, node_owners);
     Logger::getInstance().debug(
-        root_desc + (accepted ? " included in output"
-                              : " omitted: rejected by child filters"));
-    return accepted;
+        root_desc + (root_accepted ? " included in output"
+                                   : " omitted: rejected by child filters"));
+    return root_accepted;
   };
 
   // A single root yields its object (null if rejected); multiple roots yield
@@ -273,7 +278,7 @@ std::vector<const void*> TraversalEngine::findRootAddresses(
   return result;
 }
 
-void TraversalEngine::traverse() {
+void TraversalEngine::traverse(bool fail_on_unreadable_root) {
   size_t processed = 0;
   while (!ctx_.queue.empty()) {
     PendingNode node = ctx_.queue.front();
@@ -290,10 +295,15 @@ void TraversalEngine::traverse() {
 
     // Roots get the full reachability check (incl. refusing non-common storage
     // without filters); children only need the key/fetch-protection gate.
-    auto visit_key = std::make_pair(node.p_address, node.control_block_name);
+    const VisitKey visit_key = node.p_address;
 
     // Only CbxpBlockUnreachableError is handled per node (recorded as null, so
     // the placeholder stays raw hex); other CBXPErrors propagate out of run().
+    //
+    // reading_storage is set once the guard page and reachability checks pass,
+    // so an unreachable error after that point means the storage itself could
+    // not be read.
+    bool reading_storage = false;
     try {
       if (isGuardPageAddress(node.p_address)) {
         Logger::getInstance().debug("Skipping '" + node.control_block_name +
@@ -307,6 +317,8 @@ void TraversalEngine::traverse() {
       } else {
         TraversalEngine::checkReachability(control_block, /*has_filters=*/true);
       }
+
+      reading_storage = true;
 
       Logger::getInstance().debug(
           node.control_block_name + " hex dump: address=" +
@@ -352,6 +364,13 @@ void TraversalEngine::traverse() {
             std::to_string(result.json.size()) + " JSON key(s)");
       }
     } catch (const CbxpBlockUnreachableError& e) {
+      if (fail_on_unreadable_root && node.is_root && reading_storage) {
+        Logger::getInstance().debug(
+            "Root '" + node.control_block_name + "' at address " +
+            addressToString(node.p_address) +
+            " could not be read - failing instead of returning null");
+        throw;
+      }
       Logger::getInstance().debug(
           "Skipping '" + node.control_block_name + "' at address " +
           addressToString(node.p_address) + " - error code " +
@@ -426,21 +445,22 @@ VisitKeyMap TraversalEngine::computeOwners(const VisitKey& root_key) const {
         !node_it->second.is_object()) {
       continue;
     }
-    const ControlBlock& control_block = ctx_.control_blocks.at(node_key.second);
+    const ControlBlock& control_block =
+        ctx_.control_blocks.at(ctx_.control_block_names.at(node_key));
 
     auto claim = [&](const nlohmann::json& placeholder, const ChildField& f) {
       if (!placeholder.is_string()) {
         return;
       }
-      const VisitKey child_key(
-          placeholderToAddress(placeholder.get<std::string>(), f.length),
-          f.name);
+      const VisitKey child_key =
+          placeholderToAddress(placeholder.get<std::string>(), f.length);
       if (owners.emplace(child_key, node_key).second) {
         pending.push(child_key);
-        Logger::getInstance().debug(
-            "Owner of '" + child_key.second + "' at address " +
-            addressToString(child_key.first) + " is '" + node_key.second +
-            "' at address " + addressToString(node_key.first));
+        Logger::getInstance().debug("Owner of '" + f.name + "' at address " +
+                                    addressToString(child_key) + " is '" +
+                                    ctx_.control_block_names.at(node_key) +
+                                    "' at address " +
+                                    addressToString(node_key));
       }
     };
 
@@ -476,13 +496,13 @@ bool TraversalEngine::resolvePlaceholders(nlohmann::json& json,
 
   expanded.insert(node_key);
 
-  const std::string& control_block_name = node_key.second;
+  const std::string& control_block_name = ctx_.control_block_names.at(node_key);
   const ControlBlock& control_block =
       ctx_.control_blocks.at(control_block_name);
   // Included child name -> whether that child carries filters.
-  const auto& child_options   = ctx_.child_filtered.at(node_key);
-  const std::string node_desc = "'" + control_block_name + "' at address " +
-                                addressToString(node_key.first);
+  const auto& child_options = ctx_.child_filtered.at(node_key);
+  const std::string node_desc =
+      "'" + control_block_name + "' at address " + addressToString(node_key);
 
   for (auto& [key, value] : json.items()) {
     // Skip the "_ptr" preservation keys.
@@ -508,7 +528,7 @@ bool TraversalEngine::resolvePlaceholders(nlohmann::json& json,
     auto resolve_child = [&](const std::string& hex_str,
                              nlohmann::json& child_json) {
       const void* p_child_addr = placeholderToAddress(hex_str, field_length);
-      const VisitKey child_key(p_child_addr, child_name);
+      const VisitKey child_key = p_child_addr;
 
       if (!child_filtered) {
         // Expand only under the owner (shallowest parent); any other

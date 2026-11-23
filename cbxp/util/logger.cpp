@@ -76,6 +76,7 @@ void Logger::hexDump(const char* p_buffer, int length,
 
   // Copy the storage once (guarded, so --debug cannot abend on an unreadable
   // address); everything below reads from the copies, never from p_buffer.
+  // raw buffer is used to preserve raw values post e2a conversion later.
   auto raw_unique_ptr = std::make_unique<char[]>(length);
   if (!safeCopy(raw_unique_ptr.get(), p_buffer, length)) {
     std::cout << std::endl << "<unreadable storage>" << std::endl << std::endl;
