@@ -114,12 +114,11 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
                           nlohmann::json& resolved_root_json) {
     const VisitKey root_key                = p_root_addr;
     const nlohmann::json& parsed_root_json = ctx_.visited.at(root_key);
-    const std::string root_desc            = "Root '" + control_block_name +
-                                  "' at address " +
-                                  addressToString(p_root_addr);
     if (parsed_root_json.is_null() || parsed_root_json.is_boolean()) {
       Logger::getInstance().debug(
-          root_desc + " omitted: unreachable or rejected by filters");
+          "Root '" + control_block_name + "' at address " +
+          addressToString(p_root_addr) +
+          " omitted: unreachable or rejected by filters");
       return false;
     }
     resolved_root_json = parsed_root_json;
@@ -127,9 +126,11 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
     const VisitKeyMap node_owners = TraversalEngine::computeOwners(root_key);
     const bool root_accepted      = TraversalEngine::resolvePlaceholders(
         resolved_root_json, root_key, expanded_nodes, node_owners);
-    Logger::getInstance().debug(
-        root_desc + (root_accepted ? " included in output"
-                                   : " omitted: rejected by child filters"));
+    Logger::getInstance().debug("Root '" + control_block_name +
+                                "' at address " + addressToString(p_root_addr) +
+                                (root_accepted
+                                     ? " included in output"
+                                     : " omitted: rejected by child filters"));
     return root_accepted;
   };
 
