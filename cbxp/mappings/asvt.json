@@ -20,13 +20,6 @@
       "description": "",
       "fields": [
         {
-          "name": "ASVTPRFX",
-          "description": "Reserved for future expansion",
-          "offset": 0,
-          "length": 464,
-          "type": "hex"
-        },
-        {
           "name": "ASVTBEGN",
           "description": "BEGINNING OF ASVT",
           "offset": 464,
