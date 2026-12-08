@@ -97,6 +97,9 @@ ControlBlockMetadata::ControlBlockMetadata(
       size_t length             = (*it)["length"].get<int>();
       bool end_of_control_block = (*it).contains("endOfControlBlock") &&
                                   (*it)["endOfControlBlock"].get<bool>();
+      if (offset < min_offset_) {
+        min_offset_ = offset;
+      }
       // endOfControlBlock fields mark the boundary address only - do not
       // count their length toward the control block size.
       if (end_of_control_block) {

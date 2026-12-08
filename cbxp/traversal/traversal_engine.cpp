@@ -280,6 +280,13 @@ void TraversalEngine::traverse(bool fail_on_unreadable_root) {
 
       reading_storage = true;
 
+      // Fields with negative offsets (e.g. the CVT prefix) live before the
+      // control block address, so the dump starts at the lowest offset.
+      const ptrdiff_t dump_start = control_block_metadata.getMinOffset();
+      const ptrdiff_t dump_end =
+          control_block_metadata.getName() == "psa"
+              ? (control_block_metadata.getMaxOffset() - 8) / 2
+              : control_block_metadata.getMaxOffset();
       Logger::getInstance().debug(
           node.control_block_name + " hex dump: address=" +
           [&]() {
@@ -287,13 +294,14 @@ void TraversalEngine::traverse(bool fail_on_unreadable_root) {
             oss << node.p_address;
             return oss.str();
           }() +
-          " length=" + std::to_string(control_block_metadata.getMaxOffset()));
+          " length=" + std::to_string(dump_end - dump_start) +
+          (dump_start < 0
+               ? " (starts at offset " + std::to_string(dump_start) + ")"
+               : ""));
       Logger::getInstance().hexDump(
-          reinterpret_cast<const char*>(node.p_address),
-          static_cast<int>(control_block_metadata.getName() == "psa"
-                               ? (control_block_metadata.getMaxOffset() - 8) / 2
-                               : control_block_metadata.getMaxOffset()),
-          control_block_metadata.getName() == "psa");
+          reinterpret_cast<const char*>(node.p_address) + dump_start,
+          static_cast<int>(dump_end - dump_start),
+          control_block_metadata.getName() == "psa", dump_start);
 
       // Root nodes arrive with the node run() built while validating the
       // options; children are built here.

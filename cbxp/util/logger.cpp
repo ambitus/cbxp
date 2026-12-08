@@ -63,8 +63,8 @@ void Logger::debugFree(const void* p_memory) const {
   Logger::debug(oss.str());
 }
 
-void Logger::hexDump(const char* p_buffer, int length,
-                     bool intended_nullptr) const {
+void Logger::hexDump(const char* p_buffer, int length, bool intended_nullptr,
+                     ptrdiff_t base_offset) const {
   if (!debug_) {
     return;
   }
@@ -89,8 +89,12 @@ void Logger::hexDump(const char* p_buffer, int length,
   std::string hex_dump = "\n";
   std::ostringstream hex_stream;
   std::ostringstream decoded_stream;
+  int line_bytes = 0;
   for (int i = 0; i < length; i++) {
-    if (i % 16 == 0) {
+    const ptrdiff_t offset = base_offset + i;
+    // Lines break where the offset is a multiple of 16, so a dump that starts
+    // at a negative offset has a short first line and offset 0 starts a line.
+    if (i == 0 || offset % 16 == 0) {
       std::string hex_string = hex_stream.str();
       if (isatty(fileno(stdout))) {
         hex_string.resize(195, ' ');
@@ -104,11 +108,20 @@ void Logger::hexDump(const char* p_buffer, int length,
       hex_stream.clear();
       decoded_stream.str("");
       decoded_stream.clear();
-      hex_stream << std::hex << std::setw(8) << std::setfill('0') << i << ":";
+      line_bytes = 0;
+      // Same 8 character label width for positive and negative offsets.
+      if (offset < 0) {
+        hex_stream << "-" << std::hex << std::setw(7) << std::setfill('0')
+                   << -offset << ":";
+      } else {
+        hex_stream << std::hex << std::setw(8) << std::setfill('0') << offset
+                   << ":";
+      }
     }
-    if (i % 2 == 0) {
+    if (offset % 2 == 0) {
       hex_stream << " ";
     }
+    line_bytes++;
     if (std::isprint(static_cast<unsigned char>(decoded_unique_ptr.get()[i]))) {
       if (isatty(fileno(stdout))) {
         hex_stream << ansi_bright_green_;
@@ -141,10 +154,10 @@ void Logger::hexDump(const char* p_buffer, int length,
 
   std::string hex_string = hex_stream.str();
   if (isatty(fileno(stdout))) {
-    if (length % 16 == 0) {
+    if (line_bytes == 16) {
       hex_string.resize(195, ' ');
     } else {
-      hex_string.resize(51 + ((length % 16) * 5) + ((length % 16) * 4), ' ');
+      hex_string.resize(51 + (line_bytes * 5) + (line_bytes * 4), ' ');
     }
   } else {
     hex_string.resize(51, ' ');

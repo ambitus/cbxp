@@ -43,6 +43,7 @@ class ControlBlockMetadata {
   std::vector<std::string> includables_   = {};
   std::vector<std::string> pointed_to_by_ = {};
   ptrdiff_t max_offset_                   = 0;
+  ptrdiff_t min_offset_                   = 0;
   void* p_fixed_address_                  = nullptr;
   bool has_fixed_address_                 = false;
   eyecatcher_field_t eyecatcher_field_    = {0, 0, ""};
@@ -64,6 +65,8 @@ class ControlBlockMetadata {
     return pointed_to_by_;
   }
   ptrdiff_t getMaxOffset() const { return max_offset_; }
+  // Lowest field offset, 0 or negative (e.g. the CVT prefix).
+  ptrdiff_t getMinOffset() const { return min_offset_; }
   const void* getFixedAddress() const;
   // The field whose pointsTo is `child_name`, or nullptr if there is none.
   const control_block_field_t* findPointerFieldTo(
