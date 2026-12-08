@@ -22,14 +22,14 @@ def generate_headers():
     """Generate .hpp headers from .json files, mirroring the CMake process."""
     # Schema header
     schema_json = _escape_for_macro(
-        Path("cbxp/schemas/control_block.json").read_text(),
+        Path("schemas/control_block.json").read_text(),
     )
-    Path("cbxp/schemas/control_block.hpp").write_text(
+    Path("schemas/control_block.hpp").write_text(
         f'#pragma once\n\n#define CBXP_SCHEMA_JSON "{schema_json}"\n',
     )
 
     # Mapping headers
-    for json_path in Path("cbxp/mappings").glob("*.json"):
+    for json_path in Path("mappings").glob("*.json"):
         name = json_path.stem.upper()
         macro = f"{name}_JSON"
         mapping_json = _escape_for_macro(json_path.read_text())
@@ -75,8 +75,8 @@ def main():
                         "-fstack-protector-strong",
                         "-Wno-trigraphs",
                     ]
-                    + [f"-include{h}" for h in glob("cbxp/schemas/*.hpp")]
-                    + [f"-include{h}" for h in glob("cbxp/mappings/*.hpp")]
+                    + [f"-include{h}" for h in glob("schemas/*.hpp")]
+                    + [f"-include{h}" for h in glob("mappings/*.hpp")]
                 ),
             ),
         ],

@@ -1,4 +1,6 @@
 graft externals
 graft cbxp
+graft mappings
+graft schemas
 exclude externals/.clang-format
 exclude tests/*

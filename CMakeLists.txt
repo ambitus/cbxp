@@ -67,12 +67,12 @@ file(
 # Build '/lib/libcbxp.a'
 # ============================================================================
 # ============================================================================
-# Generate schema header from cbxp/schemas/control_block.json
+# Generate schema header from schemas/control_block.json
 # ============================================================================
-set(CBXP_SCHEMAS_GENERATED_DIR "${CMAKE_BINARY_DIR}/cbxp/schemas")
+set(CBXP_SCHEMAS_GENERATED_DIR "${CMAKE_BINARY_DIR}/schemas")
 file(MAKE_DIRECTORY "${CBXP_SCHEMAS_GENERATED_DIR}")
 
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cbxp/schemas/control_block.json" CBXP_SCHEMA_JSON)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/control_block.json" CBXP_SCHEMA_JSON)
 
 set(CBXP_SCHEMA_HEADER_PATH "${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp")
 
@@ -85,12 +85,12 @@ file(WRITE "${CBXP_SCHEMA_HEADER_PATH}"
 )
 
 # ============================================================================
-# Generate mapping headers from JSON files in cbxp/mappings/
+# Generate mapping headers from JSON files in mappings/
 # ============================================================================
-set(CBXP_MAPPINGS_GENERATED_DIR "${CMAKE_BINARY_DIR}/cbxp/mappings")
+set(CBXP_MAPPINGS_GENERATED_DIR "${CMAKE_BINARY_DIR}/mappings")
 file(MAKE_DIRECTORY "${CBXP_MAPPINGS_GENERATED_DIR}")
 
-file(GLOB CBXP_MAPPING_JSON_FILES "${CMAKE_CURRENT_SOURCE_DIR}/cbxp/mappings/*.json")
+file(GLOB CBXP_MAPPING_JSON_FILES "${CMAKE_CURRENT_SOURCE_DIR}/mappings/*.json")
 
 set(CBXP_MAPPING_FORCED_INCLUDES "")
 

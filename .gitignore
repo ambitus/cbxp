@@ -36,8 +36,8 @@ artifacts
 dist
 cbxp-*
 *egg-info/
-cbxp/mappings/*.hpp
-cbxp/schemas/*.hpp
+mappings/*.hpp
+schemas/*.hpp
 *.DS_Store
 *.txt
 
