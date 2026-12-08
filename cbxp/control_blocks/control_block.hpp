@@ -1,75 +1,64 @@
 #pragma once
 
-#include <nlohmann/json-schema.hpp>
 #include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
 
-#include "control_block_field_formatter.hpp"
+#include "cbxp_types.hpp"
+#include "control_blocks/control_block_metadata.hpp"
+#include "traversal/filter_set.hpp"
+#include "traversal/include_resolver.hpp"
+#include "traversal/traversal_context.hpp"
 
 namespace CBXP {
 
-enum FieldType { STRING, SIGNED_INT, UNSIGNED_INT, HEX, ADDRESS, BITSTRING };
+// Result returned by ControlBlock::parse().
+struct NodeParseResult {
+  // The parsed JSON for this node, or null if the eyecatcher mismatched.
+  nlohmann::json json;
+  // True when this node's own filter matched (or there were no filters).
+  // False when the filter rejected the node.
+  bool filter_passed;
+  // Included child control block name -> true if that child has filters.
+  // Only populated when the node's own filters passed.
+  std::unordered_map<std::string, bool> child_filtered;
+};
 
-typedef struct {
-  std::string name;
-  ptrdiff_t offset;
-  size_t length;
-  FieldType type;
-  std::string points_to;
-  bool repeated;
-  std::string count;
-  std::string ignore_mask;
-  bool end_of_control_block;
-} control_block_field_t;
-
-typedef struct {
-  ptrdiff_t offset;
-  size_t length;
-  std::string expected;  // ASCII string; empty means no validation
-} eyecatcher_field_t;
-
-typedef struct {
-  bool is_common;
-  bool is_protected;
-  unsigned char key;
-} storage_attributes_t;
-
+// Parses one control block at a known address; included pointer targets are
+// queued on ctx.queue as hex placeholders.  Never modifies ctx.visited.
 class ControlBlock {
- private:
-  std::unordered_map<std::string, control_block_field_t> control_block_map_ =
-      {};
-  // Defaults; the constructor overrides them from the mapping and subpool.
-  storage_attributes_t storage_attributes_ = {true, false, 8};
-  std::string control_block_name_;
-  std::vector<std::string> includables_   = {};
-  std::vector<std::string> pointed_to_by_ = {};
-  ptrdiff_t max_offset_                   = 0;
-  void* p_fixed_address_                  = nullptr;
-  eyecatcher_field_t eyecatcher_field_    = {0, 0, ""};
-  static FieldType stringToType(const std::string& type_str);
-
  public:
-  ControlBlockFieldFormatter formatter_;
-  const std::unordered_map<std::string, control_block_field_t>& getMap() const {
-    return control_block_map_;
-  }
-  const storage_attributes_t& getStorageAttributes() const {
-    return storage_attributes_;
-  }
-  const std::string& getName() const { return control_block_name_; }
-  const std::vector<std::string>& getIncludables() const {
-    return includables_;
-  }
-  const std::vector<std::string>& getPointedToBy() const {
-    return pointed_to_by_;
-  }
-  ptrdiff_t getMaxOffset() const { return max_offset_; }
-  const void* getFixedAddress() const { return p_fixed_address_; }
-  const eyecatcher_field_t& getEyecatcherField() const {
-    return eyecatcher_field_;
-  }
-  explicit ControlBlock(
-      const nlohmann::json_schema::json_validator& cbxp_schema_validator,
-      const nlohmann::json& control_block_map);
+  ControlBlock(TraversalContext& ctx, const cbxp_options_t& options,
+               const std::string& control_block_name, const void* p_address,
+               size_t buffer_length = 0);
+
+  NodeParseResult parse();
+
+ private:
+  TraversalContext& ctx_;
+  const ControlBlockMetadata& control_block_metadata_;
+  const void* p_address_;
+  size_t buffer_length_;
+  std::unordered_map<std::string, cbxp_options_t> child_options_;
+  FilterSet filter_set_;
+  // Children discovered while parsing fields; enqueued only if this node's
+  // own filters pass.
+  std::vector<PendingNode> pending_children_;
+
+  bool eyecatcherMatches() const;
+  void checkDataLength(ptrdiff_t offset) const;
+  ptrdiff_t getReadableLength() const;
+
+  // Reads one field and returns its JSON; included pointer targets are queued
+  // on ctx_.queue and returned as raw pointer hex placeholders.
+  nlohmann::json fieldToJson(const control_block_field_t& field,
+                             ptrdiff_t extra_offset = 0);
+
+  // Push pending_children_ onto ctx_.queue (skipping already-visited ones).
+  void enqueuePendingChildren();
+
+  // Builds the JSON for this node's fields.
+  nlohmann::json parseFields();
 };
 
 }  // namespace CBXP

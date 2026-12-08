@@ -8,7 +8,7 @@
 #include <unordered_set>
 
 #include "cbxp_types.hpp"
-#include "control_blocks/control_block.hpp"
+#include "control_blocks/control_block_metadata.hpp"
 
 namespace CBXP {
 
@@ -23,7 +23,7 @@ using VisitedMap  = std::unordered_map<VisitKey, nlohmann::json>;
 using VisitKeySet = std::unordered_set<VisitKey>;
 using VisitKeyMap = std::unordered_map<VisitKey, VisitKey>;
 
-class ControlBlockNode;
+class ControlBlock;
 
 // One item in the BFS work-queue.
 struct PendingNode {
@@ -35,13 +35,14 @@ struct PendingNode {
   bool is_root = false;
   // Roots only: the node run() built while validating options, reused by
   // traverse().  Null for children.
-  std::shared_ptr<ControlBlockNode> prepared = nullptr;
+  std::shared_ptr<ControlBlock> prepared = nullptr;
 };
 
 // All shared, mutable traversal state.  Passed by reference into every
-// ControlBlockNode so nodes never own traversal state themselves.
+// ControlBlock so nodes never own traversal state themselves.
 struct TraversalContext {
-  const std::unordered_map<std::string, ControlBlock>& control_blocks;
+  const std::unordered_map<std::string, ControlBlockMetadata>&
+      control_block_metadata_map;
   bool skip_buffer_length_check;
   VisitedMap visited;
   // Control block name of every address in `visited`; set when the address is

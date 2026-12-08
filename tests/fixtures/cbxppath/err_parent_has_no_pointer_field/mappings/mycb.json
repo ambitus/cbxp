@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "mycb",
+  "commonName": "Test mycb",
+  "macroId": "mycb",
+  "description": "CBXPPATH test fixture",
+  "type": "control-block",
+  "aliases": [],
+  "pointedToBy": [],
+  "fixedAddress": 256,
+  "storageAttributes": {
+    "subpools": [],
+    "key": 0,
+    "residency": 31
+  },
+  "sections": [
+    {
+      "name": "mycb",
+      "fields": [
+        {
+          "name": "MYCBNUM",
+          "offset": 0,
+          "length": 4,
+          "type": "unsigned-integer"
+        }
+      ]
+    }
+  ]
+}

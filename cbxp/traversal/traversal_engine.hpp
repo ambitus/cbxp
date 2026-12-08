@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "cbxp_types.hpp"
-#include "control_blocks/control_block.hpp"
+#include "control_blocks/control_block_metadata.hpp"
 #include "traversal/traversal_context.hpp"
 
 namespace CBXP {
@@ -16,7 +16,8 @@ namespace CBXP {
 class TraversalEngine {
  public:
   explicit TraversalEngine(
-      const std::unordered_map<std::string, ControlBlock>& control_blocks,
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          control_block_metadata_map,
       bool skip_buffer_length_check);
 
   // Runs the traversal rooted at `control_block_name`: returns the root object,
@@ -31,7 +32,7 @@ class TraversalEngine {
   // Resolves the root address(es) of `cb` by walking its pointedToBy chain
   // from a fixed anchor address.
   std::vector<const void*> findRootAddresses(
-      const ControlBlock& control_block) const;
+      const ControlBlockMetadata& control_block_metadata) const;
 
   // BFS loop: pops each node, parses it and stores its JSON in ctx_.visited;
   // parsing enqueues children, so the queue grows until the graph is visited.
@@ -56,8 +57,8 @@ class TraversalEngine {
 
   // Check storage-attribute reachability for the root control block.
   // Throws CbxpBlockUnreachableError if the block cannot be accessed.
-  static void checkReachability(const ControlBlock& control_block,
-                                bool has_filters);
+  static void checkReachability(
+      const ControlBlockMetadata& control_block_metadata, bool has_filters);
 };
 
 }  // namespace CBXP

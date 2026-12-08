@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "cbxp_types.hpp"
-#include "control_blocks/control_block.hpp"
+#include "control_blocks/control_block_metadata.hpp"
 
 namespace CBXP {
 
@@ -17,15 +17,17 @@ class IncludeResolver {
   // call; the cache is keyed by name and shared process-wide.
   static const std::unordered_map<std::string, cbxp_options_t>&
   getDoubleAsteriskMap(
-      const ControlBlock& control_block,
-      const std::unordered_map<std::string, ControlBlock>& all_control_blocks);
+      const ControlBlockMetadata& control_block_metadata,
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          all_control_block_metadata_map);
 
   // Parses `include_patterns` for `cb` and returns child-block-name ->
   // cbxp_options_t for every child to follow.
   static std::unordered_map<std::string, cbxp_options_t> resolve(
       const std::vector<std::string>& include_patterns,
-      const ControlBlock& control_block,
-      const std::unordered_map<std::string, ControlBlock>& all_control_blocks);
+      const ControlBlockMetadata& control_block_metadata,
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          all_control_block_metadata_map);
 
  private:
   static inline std::unordered_map<
@@ -34,13 +36,15 @@ class IncludeResolver {
 
   static void processAsterisk(
       std::unordered_map<std::string, cbxp_options_t>& options_map,
-      const ControlBlock& control_block,
-      const std::unordered_map<std::string, ControlBlock>& all_control_blocks);
+      const ControlBlockMetadata& control_block_metadata,
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          all_control_block_metadata_map);
 
   static void processExplicit(
       std::unordered_map<std::string, cbxp_options_t>& options_map,
-      std::string include, const ControlBlock& control_block,
-      const std::unordered_map<std::string, ControlBlock>& all_control_blocks);
+      std::string include, const ControlBlockMetadata& control_block_metadata,
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          all_control_block_metadata_map);
 };
 
 }  // namespace CBXP

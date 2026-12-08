@@ -10,17 +10,17 @@
 
 #include "cbxp.h"
 #include "control_block_error.hpp"
-#include "control_blocks/control_block.hpp"
+#include "control_blocks/control_block_metadata.hpp"
 #include "traversal/traversal_engine.hpp"
 #include "util/logger.hpp"
 
 namespace CBXP {
 
-std::unordered_map<std::string, ControlBlock>
-ControlBlockExplorer::loadCustomControlBlocks(
+std::unordered_map<std::string, ControlBlockMetadata>
+ControlBlockExplorer::loadCustomControlBlockMetadata(
     const nlohmann::json_schema::json_validator& cbxp_schema_validator,
     const std::filesystem::path& path) {
-  std::unordered_map<std::string, ControlBlock> new_maps = {};
+  std::unordered_map<std::string, ControlBlockMetadata> new_maps = {};
   if (!std::filesystem::exists(path) || !std::filesystem::is_directory(path)) {
     throw CbxpPathError();
   }
@@ -44,7 +44,8 @@ ControlBlockExplorer::loadCustomControlBlocks(
       }
       Logger::getInstance().debug("Adding '" + name + "' control block from '" +
                                   file.path().string() + "'.");
-      new_maps.emplace(name, ControlBlock(cbxp_schema_validator, json_data));
+      new_maps.emplace(name,
+                       ControlBlockMetadata(cbxp_schema_validator, json_data));
     } catch (const CBXPError&) {
       throw;
     } catch (const nlohmann::json::parse_error& e) {
@@ -78,17 +79,20 @@ std::vector<std::string> ControlBlockExplorer::splitCbxpPath(
 }
 
 void ControlBlockExplorer::validateControlBlockReferences(
-    const std::unordered_map<std::string, ControlBlock>& control_blocks) {
+    const std::unordered_map<std::string, ControlBlockMetadata>&
+        control_block_metadata_map) {
   auto to_lower = [](std::string str) {
     std::transform(str.begin(), str.end(), str.begin(),
                    [](unsigned char c) { return std::tolower(c); });
     return str;
   };
-  for (const auto& [name, control_block] : control_blocks) {
-    const auto& parents = control_block.getPointedToBy();
+  for (const auto& [name, control_block_metadata] :
+       control_block_metadata_map) {
+    const auto& parents = control_block_metadata.getPointedToBy();
     auto unknown_parent = std::find_if(
         parents.begin(), parents.end(), [&](const std::string& parent) {
-          return control_blocks.find(parent) == control_blocks.end();
+          return control_block_metadata_map.find(parent) ==
+                 control_block_metadata_map.end();
         });
     if (unknown_parent != parents.end()) {
       Logger::getInstance().debug("The '" + name + "' control block is " +
@@ -96,13 +100,14 @@ void ControlBlockExplorer::validateControlBlockReferences(
                                   *unknown_parent + "'.");
       throw CbxpJsonValueError();
     }
-    for (const auto& [field_name, field] : control_block.getMap()) {
+    for (const auto& [field_name, field] : control_block_metadata.getMap()) {
       if (!field.repeated) {
         continue;
       }
       const std::string count = to_lower(field.count);
       const bool count_exists = std::any_of(
-          control_block.getMap().begin(), control_block.getMap().end(),
+          control_block_metadata.getMap().begin(),
+          control_block_metadata.getMap().end(),
           [&](const auto& entry) { return to_lower(entry.first) == count; });
       if (!count_exists) {
         Logger::getInstance().debug(
@@ -116,7 +121,7 @@ void ControlBlockExplorer::validateControlBlockReferences(
 }
 
 std::string ControlBlockExplorer::mapToString(
-    const std::unordered_map<std::string, ControlBlock>& map) {
+    const std::unordered_map<std::string, ControlBlockMetadata>& map) {
   std::string map_as_string = "";
   if (map.empty()) {
     return map_as_string;
@@ -137,75 +142,81 @@ std::string ControlBlockExplorer::mapToString(
   return map_as_string;
 }
 
-const std::unordered_map<std::string, ControlBlock>&
-ControlBlockExplorer::getControlBlocks() {
+const std::unordered_map<std::string, ControlBlockMetadata>&
+ControlBlockExplorer::getControlBlockMetadata() {
   nlohmann::json_schema::json_validator cbxp_schema_validator;
   cbxp_schema_validator.set_root_schema(
       nlohmann::json::parse(CBXP_SCHEMA_JSON));
 
   // Magic static: initialized on first call, after main() and the logger are
   // ready, so any parse/construction errors are visible in debug output.
-  static std::unordered_map<std::string, ControlBlock> control_blocks = [&]() {
-    std::unordered_map<std::string, ControlBlock> map;
-    try {
-      map = {
-          { "psa", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(PSA_JSON)) },
-          { "cvt", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(CVT_JSON)) },
-          {"ecvt", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(ECVT_JSON))},
-          {"asvt", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(ASVT_JSON))},
-          {"ascb", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(ASCB_JSON))},
-          {"assb", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(ASSB_JSON))},
-          {"oucb", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(OUCB_JSON))},
-          {"ldax", ControlBlock(cbxp_schema_validator,
-           nlohmann::json::parse(LDAX_JSON))},
-      };
-    } catch (const std::exception& e) {
-      Logger::getInstance().debug("Initialization of JSON mappings failed: " +
-                                  std::string(e.what()));
-      return map;
-    }
-
-    // Load custom control blocks
-    const char* p_cbxp_path_env = std::getenv("CBXPPATH");
-    if (p_cbxp_path_env == nullptr) {
-      return map;
-    }
-    std::string env_p(p_cbxp_path_env);
-    if (env_p.empty()) {
-      return map;
-    }
-    // CBXPPATH is a colon separated list of directories. Custom mappings
-    // overwrite any control block of the same name that was already loaded.
-    // Directories are loaded last to first so that earlier directories take
-    // precedence, as with PATH.
-    const std::vector<std::string> paths =
-        ControlBlockExplorer::splitCbxpPath(env_p);
-    for (auto it = paths.rbegin(); it != paths.rend(); ++it) {
-      const std::string& path = *it;
-      std::unordered_map<std::string, ControlBlock> custom_control_blocks =
-          ControlBlockExplorer::loadCustomControlBlocks(cbxp_schema_validator,
-                                                        path);
-      if (!custom_control_blocks.empty()) {
-        Logger::getInstance().debug(
-            "Added the following custom control blocks from path '" + path +
-            "': " + ControlBlockExplorer::mapToString(custom_control_blocks));
-        for (auto& [name, control_block] : custom_control_blocks) {
-          map.insert_or_assign(name, std::move(control_block));
+  static std::unordered_map<std::string, ControlBlockMetadata>
+      control_block_metadata_map = [&]() {
+        std::unordered_map<std::string, ControlBlockMetadata> map;
+        try {
+          map = {
+              { "psa", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(PSA_JSON)) },
+              { "cvt", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(CVT_JSON)) },
+              {"ecvt", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(ECVT_JSON))},
+              {"asvt", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(ASVT_JSON))},
+              {"ascb", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(ASCB_JSON))},
+              {"assb", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(ASSB_JSON))},
+              {"oucb", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(OUCB_JSON))},
+              {"ldax", ControlBlockMetadata(cbxp_schema_validator,
+               nlohmann::json::parse(LDAX_JSON))},
+          };
+        } catch (const std::exception& e) {
+          Logger::getInstance().debug(
+              "Initialization of JSON mappings failed: " +
+              std::string(e.what()));
+          return map;
         }
-      }
-    }
-    ControlBlockExplorer::validateControlBlockReferences(map);
-    return map;
-  }();
 
-  return control_blocks;
+        // Load custom control blocks
+        const char* p_cbxp_path_env = std::getenv("CBXPPATH");
+        if (p_cbxp_path_env == nullptr) {
+          return map;
+        }
+        std::string env_p(p_cbxp_path_env);
+        if (env_p.empty()) {
+          return map;
+        }
+        // CBXPPATH is a colon separated list of directories. Custom mappings
+        // overwrite any control block of the same name that was already loaded.
+        // Directories are loaded last to first so that earlier directories take
+        // precedence, as with PATH.
+        const std::vector<std::string> paths =
+            ControlBlockExplorer::splitCbxpPath(env_p);
+        for (auto it = paths.rbegin(); it != paths.rend(); ++it) {
+          const std::string& path = *it;
+          std::unordered_map<std::string, ControlBlockMetadata>
+              custom_control_block_metadata_map =
+                  ControlBlockExplorer::loadCustomControlBlockMetadata(
+                      cbxp_schema_validator, path);
+          if (!custom_control_block_metadata_map.empty()) {
+            Logger::getInstance().debug(
+                "Added the following custom control blocks from path '" + path +
+                "': " +
+                ControlBlockExplorer::mapToString(
+                    custom_control_block_metadata_map));
+            for (auto& [name, control_block_metadata] :
+                 custom_control_block_metadata_map) {
+              map.insert_or_assign(name, std::move(control_block_metadata));
+            }
+          }
+        }
+        ControlBlockExplorer::validateControlBlockReferences(map);
+        return map;
+      }();
+
+  return control_block_metadata_map;
 }
 
 std::vector<std::string> ControlBlockExplorer::createOptionsList(
@@ -280,14 +291,17 @@ void ControlBlockExplorer::processControlBlock(
   nlohmann::json control_block_json = {};
 
   try {
-    const auto& control_blocks = ControlBlockExplorer::getControlBlocks();
-    if (control_blocks.empty()) {
+    const auto& control_block_metadata_map =
+        ControlBlockExplorer::getControlBlockMetadata();
+    if (control_block_metadata_map.empty()) {
       // We would only have this if incompatible control blocks overwrote our
       // core control blocks
       throw CbxpJsonValueError();
     }
-    if (control_blocks.find(control_block_name) != control_blocks.end()) {
-      TraversalEngine engine(control_blocks, skip_buffer_length_check_);
+    if (control_block_metadata_map.find(control_block_name) !=
+        control_block_metadata_map.end()) {
+      TraversalEngine engine(control_block_metadata_map,
+                             skip_buffer_length_check_);
       control_block_json =
           engine.run(control_block_name, cbxp_options_, p_control_block_,
                      control_block_data_length_);

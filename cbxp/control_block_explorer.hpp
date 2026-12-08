@@ -4,7 +4,7 @@
 
 #include "cbxp.h"
 #include "cbxp_types.hpp"
-#include "control_blocks/control_block.hpp"
+#include "control_blocks/control_block_metadata.hpp"
 
 namespace CBXP {
 
@@ -18,15 +18,17 @@ class ControlBlockExplorer {
   std::string control_block_operation_ = "";
 
   static std::string mapToString(
-      const std::unordered_map<std::string, ControlBlock>& map);
-  static std::unordered_map<std::string, ControlBlock> loadCustomControlBlocks(
+      const std::unordered_map<std::string, ControlBlockMetadata>& map);
+  static std::unordered_map<std::string, ControlBlockMetadata>
+  loadCustomControlBlockMetadata(
       const nlohmann::json_schema::json_validator& cbxp_schema_validator,
       const std::filesystem::path& path);
   static std::vector<std::string> splitCbxpPath(const std::string& cbxp_path);
   static void validateControlBlockReferences(
-      const std::unordered_map<std::string, ControlBlock>& control_blocks);
-  static const std::unordered_map<std::string, ControlBlock>&
-  getControlBlocks();
+      const std::unordered_map<std::string, ControlBlockMetadata>&
+          control_block_metadata_map);
+  static const std::unordered_map<std::string, ControlBlockMetadata>&
+  getControlBlockMetadata();
   static std::vector<std::string> createOptionsList(
       const std::string& comma_separated_string);
 

@@ -123,7 +123,7 @@ target_include_directories(
 target_compile_options(
     libcbxp PUBLIC
     ${COMPILE_OPTIONS}
-    "--include=${CBXP_SCHEMAS_GENERATED_DIR}/control_block_v1.hpp"
+    "--include=${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp"
     ${CBXP_MAPPING_FORCED_INCLUDES}
 )
 target_link_options(libcbxp PUBLIC ${LINK_OPTIONS})

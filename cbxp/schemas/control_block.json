@@ -467,6 +467,11 @@
         "minLength": 1
       }
     },
+    "fixedAddress": {
+      "description": "Absolute address of this control block when it is not pointed to by any other control block (e.g. the PSA at 0). Required for extract on a block with an empty pointedToBy.",
+      "type": "integer",
+      "minimum": 0
+    },
     "storageAttributes": {
       "description": "Storage attributes for this control block",
       "type": "object",

@@ -33,6 +33,17 @@ class ControlBlockFieldFormatter {
     return sint_field;
   }
 
+  // Reads a stored address: 8-byte fields are 64-bit addresses, anything else
+  // is a 31-bit address in a 4-byte field.
+  static const void* pointer(const void* p_field, size_t length) {
+    if (length == 8) {
+      return reinterpret_cast<const void*>(
+          ControlBlockFieldFormatter::uint<uint64_t>(p_field));
+    }
+    return reinterpret_cast<const void* __ptr32>(
+        ControlBlockFieldFormatter::uint<uint32_t>(p_field));
+  }
+
   static const std::string getString(const void* p_field, int length) {
     std::vector<char> ascii_field_tmp(length, 0);
     ControlBlockFieldFormatter::safeMemCopy(ascii_field_tmp.data(), p_field,

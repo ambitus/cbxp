@@ -5,8 +5,8 @@
 #include <sstream>
 
 #include "control_block_error.hpp"
+#include "control_blocks/control_block.hpp"
 #include "control_blocks/control_block_field_formatter.hpp"
-#include "traversal/control_block_node.hpp"
 #include "traversal/include_resolver.hpp"
 #include "util/address_util.hpp"
 #include "util/logger.hpp"
@@ -14,9 +14,15 @@
 namespace CBXP {
 
 TraversalEngine::TraversalEngine(
-    const std::unordered_map<std::string, ControlBlock>& control_blocks,
+    const std::unordered_map<std::string, ControlBlockMetadata>&
+        control_block_metadata_map,
     bool skip_buffer_length_check)
-    : ctx_{control_blocks, skip_buffer_length_check, {}, {}, {}, {}} {}
+    : ctx_{control_block_metadata_map,
+           skip_buffer_length_check,
+           {},
+           {},
+           {},
+           {}} {}
 
 // ---------------------------------------------------------------------------
 // Public
@@ -26,12 +32,12 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
                                     const cbxp_options_t& options,
                                     const void* p_address,
                                     size_t buffer_length) {
-  const ControlBlock& control_block =
-      ctx_.control_blocks.at(control_block_name);
+  const ControlBlockMetadata& control_block_metadata =
+      ctx_.control_block_metadata_map.at(control_block_name);
   // Validate include/filter options against the root block before reading
   // storage.
-  const ControlBlockNode validator(ctx_, options, control_block_name,
-                                   /*address=*/nullptr, buffer_length);
+  const ControlBlock validator(ctx_, options, control_block_name,
+                               /*address=*/nullptr, buffer_length);
   Logger::getInstance().debug(
       "Traversing '" + control_block_name + "' (" +
       (p_address == nullptr ? "extract" : "format") +
@@ -42,7 +48,8 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
   // Extract only (address == nullptr): child nodes skip this check because
   // their parent already passed it.
   if (p_address == nullptr) {
-    TraversalEngine::checkReachability(control_block, !options.filters.empty());
+    TraversalEngine::checkReachability(control_block_metadata,
+                                       !options.filters.empty());
   }
 
   // Resolve the set of root addresses for this traversal.
@@ -50,7 +57,7 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
   if (p_address != nullptr) {
     roots = {p_address};
   } else {
-    roots = TraversalEngine::findRootAddresses(control_block);
+    roots = TraversalEngine::findRootAddresses(control_block_metadata);
     // Deduplicate (e.g. ECVT is pointed to by both CVT and PSA).
     std::vector<const void*> unique_roots;
     for (const void* p : roots) {
@@ -87,8 +94,8 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
       ctx_.first_options[visit_key]       = options;
       ctx_.queue.push(
           {p_root_addr, control_block_name, options, /*is_root=*/true,
-           std::make_shared<ControlBlockNode>(ctx_, options, control_block_name,
-                                              p_root_addr, buffer_length)});
+           std::make_shared<ControlBlock>(ctx_, options, control_block_name,
+                                          p_root_addr, buffer_length)});
     } else {
       Logger::getInstance().debug(
           "Root '" + control_block_name + "' at address " +
@@ -151,19 +158,21 @@ nlohmann::json TraversalEngine::run(const std::string& control_block_name,
 // Private
 // ---------------------------------------------------------------------------
 
-void TraversalEngine::checkReachability(const ControlBlock& control_block,
-                                        bool has_filters) {
-  const storage_attributes_t& attr = control_block.getStorageAttributes();
-  if (attr.key != 8 && attr.is_protected && control_block.getName() != "psa") {
+void TraversalEngine::checkReachability(
+    const ControlBlockMetadata& control_block_metadata, bool has_filters) {
+  const storage_attributes_t& attr =
+      control_block_metadata.getStorageAttributes();
+  if (attr.key != 8 && attr.is_protected &&
+      control_block_metadata.getName() != "psa") {
     Logger::getInstance().debug(
-        "The '" + control_block.getName() + "' control block is key '" +
-        std::to_string(attr.key) +
+        "The '" + control_block_metadata.getName() +
+        "' control block is key '" + std::to_string(attr.key) +
         "' and fetch protected, so cbxp cannot access it.");
     throw CbxpBlockUnreachableError();
   }
   if (!attr.is_common && !has_filters) {
     Logger::getInstance().debug(
-        "The '" + control_block.getName() +
+        "The '" + control_block_metadata.getName() +
         "' control block is not in common storage and there are no filters "
         "enabled, so cbxp cannot guarantee accuracy.");
     throw CbxpBlockUnreachableError();
@@ -171,105 +180,54 @@ void TraversalEngine::checkReachability(const ControlBlock& control_block,
 }
 
 std::vector<const void*> TraversalEngine::findRootAddresses(
-    const ControlBlock& control_block) const {
+    const ControlBlockMetadata& control_block_metadata) const {
   std::vector<const void*> result;
   const std::vector<std::string>& pointed_to_by =
-      control_block.getPointedToBy();
+      control_block_metadata.getPointedToBy();
 
   if (pointed_to_by.empty()) {
-    return {control_block.getFixedAddress()};
+    return {control_block_metadata.getFixedAddress()};
   }
 
   for (const auto& parent_name : pointed_to_by) {
-    const ControlBlock& parent_control_block =
-        ctx_.control_blocks.at(parent_name);
-    const std::vector<const void*> parent_addrs =
-        TraversalEngine::findRootAddresses(parent_control_block);
-
-    // Find the field in parent that points to control_block.
-    std::string pointer_field_name;
-    ptrdiff_t pointer_offset = 0;
-    size_t pointer_length    = 4;
-    std::string count_field;
-
-    for (const auto& [fname, fdata] : parent_control_block.getMap()) {
-      if (!fdata.points_to.empty() &&
-          fdata.points_to == control_block.getName()) {
-        pointer_field_name = fname;
-        pointer_offset     = fdata.offset;
-        pointer_length     = fdata.length;
-        count_field        = fdata.count;
-        break;
-      }
+    const ControlBlockMetadata& parent_control_block_metadata =
+        ctx_.control_block_metadata_map.at(parent_name);
+    // Find the field in parent that points to control_block_metadata. A parent
+    // listed in pointedToBy with no such field cannot lead us to the block.
+    const control_block_field_t* p_pointer_field =
+        parent_control_block_metadata.findPointerFieldTo(
+            control_block_metadata.getName());
+    if (p_pointer_field == nullptr) {
+      Logger::getInstance().debug(
+          "The '" + control_block_metadata.getName() +
+          "' control block is pointed to by '" + parent_name + "', but '" +
+          parent_name +
+          "' has no field that points to it, so it is unreachable.");
+      throw CbxpBlockUnreachableError();
     }
 
+    const std::vector<const void*> parent_addrs =
+        TraversalEngine::findRootAddresses(parent_control_block_metadata);
+
     for (const void* p_parent_addr : parent_addrs) {
-      size_t count = 1;
-      if (!count_field.empty()) {
-        std::string count_key = count_field;
-        std::transform(count_key.begin(), count_key.end(), count_key.begin(),
-                       [](unsigned char c) { return std::toupper(c); });
-        const control_block_field_t& count_f =
-            parent_control_block.getMap().at(count_key);
-        const char* p_count =
-            static_cast<const char*>(p_parent_addr) + count_f.offset;
-        if (count_f.type == SIGNED_INT) {
-          int64_t signed_count =
-              (count_f.length == 8)
-                  ? ControlBlockFieldFormatter::sint<int64_t>(p_count)
-                  : ControlBlockFieldFormatter::sint<int32_t>(p_count);
-          count = (signed_count > 0) ? static_cast<size_t>(signed_count) : 0;
-        } else {
-          count = (count_f.length == 8)
-                      ? ControlBlockFieldFormatter::uint<uint64_t>(p_count)
-                      : ControlBlockFieldFormatter::uint<uint32_t>(p_count);
-        }
-        Logger::getInstance().debug(
-            "Repeated pointer field '" + pointer_field_name +
-            "' count_field='" + count_key + "' count=" + std::to_string(count));
-      }
-
+      const size_t count = parent_control_block_metadata.getRepeatCount(
+          *p_pointer_field, p_parent_addr);
       for (size_t i = 0; i < count; ++i) {
-        const char* p_base = static_cast<const char*>(p_parent_addr) +
-                             i * pointer_length + pointer_offset;
-        const void* p_resolved;
-        if (pointer_length == 8) {
-          p_resolved = reinterpret_cast<const void*>(
-              ControlBlockFieldFormatter::uint<uint64_t>(p_base));
-        } else {
-          p_resolved = reinterpret_cast<const void* __ptr32>(
-              ControlBlockFieldFormatter::uint<uint32_t>(p_base));
+        const char* p_entry = static_cast<const char*>(p_parent_addr) +
+                              p_pointer_field->offset +
+                              i * p_pointer_field->length;
+        if (ControlBlockMetadata::isEntryIgnored(*p_pointer_field, p_entry)) {
+          Logger::getInstance().debug("Skipping '" +
+                                      control_block_metadata.getName() +
+                                      "' entry at index " + std::to_string(i) +
+                                      " - ignoreMask bit set");
+          continue;
         }
-
-        // Skip entries masked by ignoreMask.
-        const auto& field_map = parent_control_block.getMap();
-        auto mask_it          = field_map.find(pointer_field_name);
-        if (mask_it != field_map.end() &&
-            !mask_it->second.ignore_mask.empty()) {
-          uint32_t raw_val = ControlBlockFieldFormatter::uint<uint32_t>(p_base);
-          uint32_t mask    = static_cast<uint32_t>(std::stoull(
-                              mask_it->second.ignore_mask, nullptr, 16))
-                          << 24;
-          if (raw_val & mask) {
-            Logger::getInstance().debug(
-                "Skipping '" + control_block.getName() + "' entry at index " +
-                std::to_string(i) + " - ignoreMask bit set (raw=0x" +
-                [&]() {
-                  std::ostringstream oss;
-                  oss << std::hex << raw_val;
-                  return oss.str();
-                }() +
-                ")");
-            continue;
-          }
-        }
-
-        Logger::getInstance().debug("Resolved '" + control_block.getName() +
-                                    "' pointer to address " + [&]() {
-                                      std::ostringstream oss;
-                                      oss << p_resolved;
-                                      return oss.str();
-                                    }());
+        const void* p_resolved = ControlBlockFieldFormatter::pointer(
+            p_entry, p_pointer_field->length);
+        Logger::getInstance().debug(
+            "Resolved '" + control_block_metadata.getName() +
+            "' pointer to address " + addressToString(p_resolved));
         result.push_back(p_resolved);
       }
     }
@@ -290,8 +248,8 @@ void TraversalEngine::traverse(bool fail_on_unreadable_root) {
         addressToString(node.p_address) + " (" +
         std::to_string(ctx_.queue.size()) + " still queued)");
 
-    const ControlBlock& control_block =
-        ctx_.control_blocks.at(node.control_block_name);
+    const ControlBlockMetadata& control_block_metadata =
+        ctx_.control_block_metadata_map.at(node.control_block_name);
 
     // Roots get the full reachability check (incl. refusing non-common storage
     // without filters); children only need the key/fetch-protection gate.
@@ -312,10 +270,11 @@ void TraversalEngine::traverse(bool fail_on_unreadable_root) {
         throw CbxpBlockUnreachableError();
       }
       if (node.is_root) {
-        TraversalEngine::checkReachability(control_block,
+        TraversalEngine::checkReachability(control_block_metadata,
                                            !node.options.filters.empty());
       } else {
-        TraversalEngine::checkReachability(control_block, /*has_filters=*/true);
+        TraversalEngine::checkReachability(control_block_metadata,
+                                           /*has_filters=*/true);
       }
 
       reading_storage = true;
@@ -327,23 +286,23 @@ void TraversalEngine::traverse(bool fail_on_unreadable_root) {
             oss << node.p_address;
             return oss.str();
           }() +
-          " length=" + std::to_string(control_block.getMaxOffset()));
+          " length=" + std::to_string(control_block_metadata.getMaxOffset()));
       Logger::getInstance().hexDump(
           reinterpret_cast<const char*>(node.p_address),
-          static_cast<int>(control_block.getName() == "psa"
-                               ? (control_block.getMaxOffset() - 8) / 2
-                               : control_block.getMaxOffset()),
-          control_block.getName() == "psa");
+          static_cast<int>(control_block_metadata.getName() == "psa"
+                               ? (control_block_metadata.getMaxOffset() - 8) / 2
+                               : control_block_metadata.getMaxOffset()),
+          control_block_metadata.getName() == "psa");
 
       // Root nodes arrive with the node run() built while validating the
       // options; children are built here.
-      std::shared_ptr<ControlBlockNode> control_block_node = node.prepared;
-      if (!control_block_node) {
-        control_block_node = std::make_shared<ControlBlockNode>(
+      std::shared_ptr<ControlBlock> control_block = node.prepared;
+      if (!control_block) {
+        control_block = std::make_shared<ControlBlock>(
             ctx_, node.options, node.control_block_name, node.p_address,
             0 /* buffer_length: 0 = live memory */);
       }
-      NodeParseResult result = control_block_node->parse();
+      NodeParseResult result = control_block->parse();
 
       if (result.json.is_null()) {
         ctx_.visited[visit_key] = nullptr;
@@ -388,8 +347,8 @@ namespace {
 
 enum class ChildState { Resolved, Rejected, Unavailable };
 
-const void* placeholderToAddress(const std::string& hex_str,
-                                 size_t field_length) {
+const void* hexStringToPointer(const std::string& hex_str,
+                               size_t field_length) {
   if (field_length == 8) {
     return reinterpret_cast<const void*>(std::stoull(hex_str, nullptr, 0));
   }
@@ -405,10 +364,11 @@ struct ChildField {
 
 // Returns whether JSON `key` of `cb` is a pointer field to an included child,
 // matching the field name or its repeated form "<field>s".
-bool findChildField(const ControlBlock& control_block, const std::string& key,
+bool findChildField(const ControlBlockMetadata& control_block_metadata,
+                    const std::string& key,
                     const std::unordered_map<std::string, bool>& child_options,
                     ChildField& out) {
-  for (const auto& [fname, fdata] : control_block.getMap()) {
+  for (const auto& [fname, fdata] : control_block_metadata.getMap()) {
     std::string lower_fname = fname;
     std::transform(lower_fname.begin(), lower_fname.end(), lower_fname.begin(),
                    [](unsigned char c) { return std::tolower(c); });
@@ -445,15 +405,16 @@ VisitKeyMap TraversalEngine::computeOwners(const VisitKey& root_key) const {
         !node_it->second.is_object()) {
       continue;
     }
-    const ControlBlock& control_block =
-        ctx_.control_blocks.at(ctx_.control_block_names.at(node_key));
+    const ControlBlockMetadata& control_block_metadata =
+        ctx_.control_block_metadata_map.at(
+            ctx_.control_block_names.at(node_key));
 
     auto claim = [&](const nlohmann::json& placeholder, const ChildField& f) {
       if (!placeholder.is_string()) {
         return;
       }
       const VisitKey child_key =
-          placeholderToAddress(placeholder.get<std::string>(), f.length);
+          hexStringToPointer(placeholder.get<std::string>(), f.length);
       if (owners.emplace(child_key, node_key).second) {
         pending.push(child_key);
         Logger::getInstance().debug("Owner of '" + f.name + "' at address " +
@@ -466,8 +427,8 @@ VisitKeyMap TraversalEngine::computeOwners(const VisitKey& root_key) const {
 
     for (const auto& [key, value] : node_it->second.items()) {
       ChildField field;
-      if (isPtrKey(key) ||
-          !findChildField(control_block, key, opts_it->second, field)) {
+      if (isPtrKey(key) || !findChildField(control_block_metadata, key,
+                                           opts_it->second, field)) {
         continue;
       }
       if (field.is_repeated && value.is_array()) {
@@ -497,8 +458,8 @@ bool TraversalEngine::resolvePlaceholders(nlohmann::json& json,
   expanded.insert(node_key);
 
   const std::string& control_block_name = ctx_.control_block_names.at(node_key);
-  const ControlBlock& control_block =
-      ctx_.control_blocks.at(control_block_name);
+  const ControlBlockMetadata& control_block_metadata =
+      ctx_.control_block_metadata_map.at(control_block_name);
   // Included child name -> whether that child carries filters.
   const auto& child_options = ctx_.child_filtered.at(node_key);
   const std::string node_desc =
@@ -513,7 +474,8 @@ bool TraversalEngine::resolvePlaceholders(nlohmann::json& json,
     // Determine whether this key maps to a pointer field with an included
     // child.
     ChildField child_field;
-    if (!findChildField(control_block, key, child_options, child_field)) {
+    if (!findChildField(control_block_metadata, key, child_options,
+                        child_field)) {
       continue;
     }
     const std::string& child_name = child_field.name;
@@ -527,7 +489,7 @@ bool TraversalEngine::resolvePlaceholders(nlohmann::json& json,
     // (for filtered children, with its own filtered descendants stitched in).
     auto resolve_child = [&](const std::string& hex_str,
                              nlohmann::json& child_json) {
-      const void* p_child_addr = placeholderToAddress(hex_str, field_length);
+      const void* p_child_addr = hexStringToPointer(hex_str, field_length);
       const VisitKey child_key = p_child_addr;
 
       if (!child_filtered) {
