@@ -79,10 +79,10 @@ set(CBXP_SCHEMA_HEADER_PATH "${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp")
 file(WRITE "${CBXP_SCHEMA_HEADER_PATH}"
 "#pragma once\n\
 \n\
-#define CBXP_SCHEMA_JSON R\"JSON(${CBXP_SCHEMA_JSON})JSON\"\n"
+// clang-format off\n\
+#define CBXP_SCHEMA_JSON R\"JSON(${CBXP_SCHEMA_JSON})JSON\"\n\
+// clang-format on\n"
 )
-
-set(CBXP_GENERATED_HEADERS "${CBXP_SCHEMA_HEADER_PATH}")
 
 # ============================================================================
 # Generate mapping headers from JSON files in cbxp/mappings/
@@ -106,18 +106,13 @@ foreach(MAPPING_JSON_FILE ${CBXP_MAPPING_JSON_FILES})
     file(WRITE "${MAPPING_HEADER_PATH}"
 "#pragma once\n\
 \n\
-#define ${MAPPING_MACRO} R\"JSON(${MAPPING_JSON})JSON\"\n"
+// clang-format off\n\
+#define ${MAPPING_MACRO} R\"JSON(${MAPPING_JSON})JSON\"\n\
+// clang-format on\n"
     )
 
     list(APPEND CBXP_MAPPING_FORCED_INCLUDES "--include=${MAPPING_HEADER_PATH}")
-    list(APPEND CBXP_GENERATED_HEADERS "${MAPPING_HEADER_PATH}")
 endforeach()
-
-set_directory_properties(
-    PROPERTIES
-    ADDITIONAL_CLEAN_FILES "${CBXP_GENERATED_HEADERS}"
-    ADDITIONAL_MAKE_CLEAN_FILES "${CBXP_GENERATED_HEADERS}"
-)
 
 add_library(libcbxp STATIC ${CBXP_SRC_LIB})
 set_target_properties(libcbxp PROPERTIES OUTPUT_NAME "cbxp")
