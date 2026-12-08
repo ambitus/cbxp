@@ -24,7 +24,7 @@
           "description": "Reserved for future expansion",
           "offset": 0,
           "length": 464,
-          "type": "string"
+          "type": "hex"
         },
         {
           "name": "ASVTBEGN",

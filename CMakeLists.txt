@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(CBXP VERSION 0.0.4
+project(CBXP VERSION 0.0.5
              DESCRIPTION "A unified and standardized interface for extracting and formatting z/OS control block data."
              LANGUAGES C CXX)
 
@@ -74,11 +74,15 @@ file(MAKE_DIRECTORY "${CBXP_SCHEMAS_GENERATED_DIR}")
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cbxp/schemas/control_block.json" CBXP_SCHEMA_JSON)
 
-file(WRITE "${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp"
+set(CBXP_SCHEMA_HEADER_PATH "${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp")
+
+file(WRITE "${CBXP_SCHEMA_HEADER_PATH}"
 "#pragma once\n\
 \n\
 #define CBXP_SCHEMA_JSON R\"JSON(${CBXP_SCHEMA_JSON})JSON\"\n"
 )
+
+set(CBXP_GENERATED_HEADERS "${CBXP_SCHEMA_HEADER_PATH}")
 
 # ============================================================================
 # Generate mapping headers from JSON files in cbxp/mappings/
@@ -106,7 +110,14 @@ foreach(MAPPING_JSON_FILE ${CBXP_MAPPING_JSON_FILES})
     )
 
     list(APPEND CBXP_MAPPING_FORCED_INCLUDES "--include=${MAPPING_HEADER_PATH}")
+    list(APPEND CBXP_GENERATED_HEADERS "${MAPPING_HEADER_PATH}")
 endforeach()
+
+set_directory_properties(
+    PROPERTIES
+    ADDITIONAL_CLEAN_FILES "${CBXP_GENERATED_HEADERS}"
+    ADDITIONAL_MAKE_CLEAN_FILES "${CBXP_GENERATED_HEADERS}"
+)
 
 add_library(libcbxp STATIC ${CBXP_SRC_LIB})
 set_target_properties(libcbxp PROPERTIES OUTPUT_NAME "cbxp")

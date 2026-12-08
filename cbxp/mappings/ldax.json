@@ -20,13 +20,6 @@
       "description": "",
       "fields": [
         {
-          "name": "LDAX_HEADER",
-          "description": "Header area (eye-catcher + version)",
-          "offset": 0,
-          "length": 8,
-          "type": "string"
-        },
-        {
           "name": "LDAX_ID",
           "description": "Eye-catcher ID - 'LDAX'",
           "offset": 0,

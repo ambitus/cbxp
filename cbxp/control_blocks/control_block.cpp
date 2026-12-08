@@ -178,7 +178,10 @@ nlohmann::json ControlBlock::fieldToJson(const control_block_field_t& field,
         break;
       case HEX:
       case ADDRESS:
-        if (field.length == 8) {
+        if (field.type == HEX && field.length != 4 && field.length != 8) {
+          field_json = control_block_metadata_.formatter_.getHexBytes(
+              p_base + offset, field.length);
+        } else if (field.length == 8) {
           field_json = control_block_metadata_.formatter_.getHex<uint64_t>(
               p_base + offset);
         } else {

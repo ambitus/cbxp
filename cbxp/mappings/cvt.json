@@ -34,11 +34,11 @@
           "description": "OPTIONAL USER PERSONALIZATION OF SOFTWARE SYSTEM VERSION.",
           "offset": -24,
           "length": 16,
-          "type": "string",
+          "type": "hex",
           "init": [
             {
-              "type": "string",
-              "value": "                "
+              "type": "hex",
+              "value": "40404040404040404040404040404040"
             }
           ],
           "programmingInterface": true
@@ -48,7 +48,7 @@
           "description": "CPU NUMBER IN SIGNLESS PACKED DECIMAL, I.E., A 3090 PROCESSOR WOULD APPEAR AS X'3090'",
           "offset": -6,
           "length": 2,
-          "type": "string",
+          "type": "hex",
           "programmingInterface": true
         },
         {

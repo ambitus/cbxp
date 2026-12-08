@@ -63,6 +63,17 @@ class ControlBlockFieldFormatter {
         << ControlBlockFieldFormatter::uint<T>(p_field);
     return oss.str();
   }
+  // Hex of an arbitrary-length field, for lengths that are not 4 or 8.
+  static const std::string getHexBytes(const void* p_field, size_t length) {
+    std::vector<unsigned char> bytes(length, 0);
+    ControlBlockFieldFormatter::safeMemCopy(bytes.data(), p_field, length);
+    std::ostringstream oss;
+    oss << "0x" << std::hex << std::setfill('0');
+    for (const unsigned char byte : bytes) {
+      oss << std::setw(2) << static_cast<unsigned int>(byte);
+    }
+    return oss.str();
+  }
   template <typename T>
   static const std::string getBitmap(const void* p_field) {
     std::ostringstream oss;
