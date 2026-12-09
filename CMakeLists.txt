@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(CBXP VERSION 0.0.4
+project(CBXP VERSION 0.0.5
              DESCRIPTION "A unified and standardized interface for extracting and formatting z/OS control block data."
              LANGUAGES C CXX)
 
@@ -41,6 +41,9 @@ file(
     GLOB CBXP_SRC_LIB
     "cbxp/*.cpp"
     "cbxp/control_blocks/*.cpp"
+    "cbxp/traversal/*.cpp"
+    "cbxp/util/*.cpp"
+    "externals/json-schema-validator/*.cpp"
 )
 
 file(
@@ -63,6 +66,54 @@ file(
 # ============================================================================
 # Build '/lib/libcbxp.a'
 # ============================================================================
+# ============================================================================
+# Generate schema header from schemas/control_block.json
+# ============================================================================
+set(CBXP_SCHEMAS_GENERATED_DIR "${CMAKE_BINARY_DIR}/schemas")
+file(MAKE_DIRECTORY "${CBXP_SCHEMAS_GENERATED_DIR}")
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/control_block.json" CBXP_SCHEMA_JSON)
+
+set(CBXP_SCHEMA_HEADER_PATH "${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp")
+
+file(WRITE "${CBXP_SCHEMA_HEADER_PATH}"
+"#pragma once\n\
+\n\
+// clang-format off\n\
+#define CBXP_SCHEMA_JSON R\"JSON(${CBXP_SCHEMA_JSON})JSON\"\n\
+// clang-format on\n"
+)
+
+# ============================================================================
+# Generate mapping headers from JSON files in mappings/
+# ============================================================================
+set(CBXP_MAPPINGS_GENERATED_DIR "${CMAKE_BINARY_DIR}/mappings")
+file(MAKE_DIRECTORY "${CBXP_MAPPINGS_GENERATED_DIR}")
+
+file(GLOB CBXP_MAPPING_JSON_FILES "${CMAKE_CURRENT_SOURCE_DIR}/mappings/*.json")
+
+set(CBXP_MAPPING_FORCED_INCLUDES "")
+
+foreach(MAPPING_JSON_FILE ${CBXP_MAPPING_JSON_FILES})
+    get_filename_component(MAPPING_NAME "${MAPPING_JSON_FILE}" NAME_WE)
+    string(TOUPPER "${MAPPING_NAME}" MAPPING_NAME_UPPER)
+
+    file(READ "${MAPPING_JSON_FILE}" MAPPING_JSON)
+
+    set(MAPPING_MACRO "${MAPPING_NAME_UPPER}_JSON")
+    set(MAPPING_HEADER_PATH "${CBXP_MAPPINGS_GENERATED_DIR}/${MAPPING_NAME}.hpp")
+
+    file(WRITE "${MAPPING_HEADER_PATH}"
+"#pragma once\n\
+\n\
+// clang-format off\n\
+#define ${MAPPING_MACRO} R\"JSON(${MAPPING_JSON})JSON\"\n\
+// clang-format on\n"
+    )
+
+    list(APPEND CBXP_MAPPING_FORCED_INCLUDES "--include=${MAPPING_HEADER_PATH}")
+endforeach()
+
 add_library(libcbxp STATIC ${CBXP_SRC_LIB})
 set_target_properties(libcbxp PROPERTIES OUTPUT_NAME "cbxp")
 
@@ -70,11 +121,17 @@ target_include_directories(
     libcbxp PUBLIC
     cbxp
     cbxp/control_blocks
-    externals
+    externals/json
+    externals/json-schema-validator
     /usr/include/zos
 )
 
-target_compile_options(libcbxp PUBLIC ${COMPILE_OPTIONS})
+target_compile_options(
+    libcbxp PUBLIC
+    ${COMPILE_OPTIONS}
+    "--include=${CBXP_SCHEMAS_GENERATED_DIR}/control_block.hpp"
+    ${CBXP_MAPPING_FORCED_INCLUDES}
+)
 target_link_options(libcbxp PUBLIC ${LINK_OPTIONS})
 
 # ============================================================================

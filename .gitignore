@@ -36,6 +36,10 @@ artifacts
 dist
 cbxp-*
 *egg-info/
+mappings/*.hpp
+schemas/*.hpp
+*.DS_Store
+*.txt
 
 # CMake
 CMakeLists.txt.user
@@ -50,6 +54,7 @@ compile_commands.json
 CTestTestfile.cmake
 _deps
 CMakeUserPresets.json
+DartConfiguration.tcl
 
 # Virtual Environment
 env/
