@@ -34,11 +34,11 @@
           "description": "OPTIONAL USER PERSONALIZATION OF SOFTWARE SYSTEM VERSION.",
           "offset": -24,
           "length": 16,
-          "type": "hex",
+          "type": "string",
           "init": [
             {
-              "type": "hex",
-              "value": "40404040404040404040404040404040"
+              "type": "string",
+              "value": "                "
             }
           ],
           "programmingInterface": true
